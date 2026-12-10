@@ -2,10 +2,10 @@
 import shutil
 import time
 import logging
-
-# -------------------------
+import subprocess
+#-----------------------
 # Logging Configuration
-# -------------------------
+#-----------------------
 
 logging.basicConfig(
     filename="monitor.log",
@@ -48,6 +48,108 @@ def get_cpu_usage():
     return usage
 
 print("=== Linux Server Monitor ===")
+
+
+def check_services():
+    """Check whether important Linux services are running."""
+
+    services = ["ssh", "cron"]
+
+    print("\n--- Service Monitoring ---")
+
+    for service in services:
+        result = subprocess.run(
+            ["systemctl", "is-active", service],
+            capture_output=True,
+            text=True
+        )
+
+        status = result.stdout.strip()
+
+        if status == "active":
+            print(f"OK: {service} is running.")
+            logging.info(f"Service {service} is running.")
+        else:
+            print(f"WARNING: {service} is not running. Status: {status}")
+            logging.warning(f"Service {service} is not running. Status: {status}")
+
+
+
+# -------------------------
+# Security Checker
+# -------------------------
+
+def check_open_ports():
+    """Display listening network ports."""
+
+    print("\n--- Network Security ---")
+
+    result = subprocess.run(
+        ["ss", "-tulnH"],
+        capture_output=True,
+        text=True
+    )
+
+    if result.returncode != 0:
+        print("WARNING: Could not check network ports.")
+        logging.warning("Could not check network ports.")
+        return
+
+    lines = result.stdout.strip().splitlines()
+
+    if not lines:
+        print("INFO: No listening ports found.")
+        return
+
+    for line in lines:
+        parts = line.split()
+
+        if len(parts) >= 5:
+            protocol = parts[0]
+            address = parts[4]
+
+            print(f"INFO: {protocol} listening on {address}")
+            logging.info(
+                f"Listening port: {protocol} {address}"
+            )
+
+
+def check_ssh_security():
+    """Check basic SSH security configuration."""
+
+    print("\n--- SSH Security ---")
+
+    result = subprocess.run(
+        ["sshd", "-T"],
+        capture_output=True,
+        text=True
+    )
+
+    if result.returncode != 0:
+        print("WARNING: Could not check SSH configuration.")
+        logging.warning("Could not check SSH configuration.")
+        return
+
+    settings = {}
+
+    for line in result.stdout.splitlines():
+        parts = line.split(maxsplit=1)
+
+        if len(parts) == 2:
+            settings[parts[0]] = parts[1]
+
+    root_login = settings.get("permitrootlogin")
+
+    if root_login == "no":
+        print("OK: Root login over SSH is disabled.")
+        logging.info("SSH root login is disabled.")
+    else:
+        print(
+            f"WARNING: SSH root login setting: {root_login}"
+        )
+        logging.warning(
+            f"SSH root login setting: {root_login}"
+        )
 
 # -------------------------
 # Disk Monitoring
@@ -109,4 +211,8 @@ if cpu_usage >= CPU_THRESHOLD:
 else:
     print("OK: CPU usage is normal.")
 
+
+check_services()
+check_open_ports()
+check_ssh_security()
 logging.info("Linux Server Monitor finished")
